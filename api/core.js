@@ -149,6 +149,42 @@ async function handle(method, pathname, body, cookies){
       };
     }
 
+    // ---- ISI DATA CONTOH (admin): merge data demo OK & NG utk semua unit ----
+    if(method === 'POST' && pathname === '/api/demo'){
+      if(!isAdmin) return deny();
+      const demoPath = [path.join(__dirname, 'demo-data.json'), path.join(__dirname, '../api/demo-data.json')]
+        .find(p => fs.existsSync(p));
+      if(!demoPath) return { status: 500, json: { error: 'File demo-data.json tidak ada di deployment' } };
+      const recs = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
+      const before = db.measurements.length;
+      let added = 0;
+      // urut lama → baru, unshift berulang = terbaru selalu di depan
+      recs.slice().sort((a,b) => String(a.tanggal).localeCompare(String(b.tanggal))).forEach(src => {
+        if(db.measurements.some(r => r.id === src.id)) return;
+        const rec = JSON.parse(JSON.stringify(src));
+        rec.maxDE = Math.max(...Object.values(rec.rows).flatMap(v => v.dE || []));
+        rec.ng = L.hitungNG(rec).length;
+        db.measurements.unshift(rec);
+        added++;
+      });
+      // perbarui status warna W09 tiap unit dari record TERBARU-nya
+      let touched = 0;
+      for(const u of db.units){
+        const unitRecs = db.measurements.filter(r => r.unitId === u.id);
+        if(!unitRecs.length) continue;
+        const latest = unitRecs.slice().sort((a,b) => String(b.tanggal).localeCompare(String(a.tanggal)))[0];
+        const w = u.warna.find(x => x.kode === latest.kode);
+        if(!w) continue;
+        w.tanggal = latest.tanggal;
+        w.status = latest.ng ? 'Perlu Cek' : 'Checked';
+        w.lastUpdate = new Date().toISOString();
+        u.updated = new Date().toISOString();
+        touched++;
+      }
+      await saveDB(db);
+      return { status: 200, json: { ok: true, added, skipped: recs.length - added, before, total: db.measurements.length, touched, db: safeDB(db) } };
+    }
+
     // ---- RESTORE (admin): pulihkan database dari file backup ----
     if(method === 'POST' && pathname === '/api/restore'){
       if(!isAdmin) return deny();
