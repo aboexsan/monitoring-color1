@@ -429,6 +429,16 @@
   .login-footer .mail{color:#ffd9a0; text-decoration:none; margin-left:10px;}
   .login-footer .mail:hover{text-decoration:underline;}
 
+  /* ============ BACKUP & RESTORE (admin) ============ */
+  .bk-wrap{margin-top:18px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:18px 20px;}
+  .bk-head{display:flex;align-items:center;gap:10px;margin-bottom:6px;}
+  .bk-head h3{margin:0;font-size:15px;font-weight:800;color:#1c2b33;}
+  .bk-tag{background:#e8f6ee;color:#0a8a3c;font-size:10px;font-weight:800;padding:3px 9px;border-radius:99px;letter-spacing:.5px;}
+  .bk-desc{margin:0 0 12px;font-size:12.5px;color:#5b6b62;line-height:1.5;}
+  .bk-btns{display:flex;gap:10px;flex-wrap:wrap;align-items:center;}
+  .bk-btns .btn-teal{cursor:pointer;}
+  .bk-note{font-size:11px;color:#8a988c;margin-top:10px;}
+
   @media (max-width:720px){
     .detail{flex-direction:column;}
     .detail-img{width:100%; min-width:0;}
@@ -736,6 +746,20 @@ function renderHome(){
       <div class="ss-box" id="ssBox"></div>
       <div class="ss-dots" id="ssDots"></div>
     </div>
+    ${isAdmin()?`
+    <div class="bk-wrap">
+      <div class="bk-head">
+        <h3>💾 Backup & Restore Data</h3>
+        <span class="bk-tag">ADMIN</span>
+      </div>
+      <p class="bk-desc">Simpan seluruh data (5 unit, warna, dan semua hasil pengukuran) ke <b>1 file JSON di laptop</b>. Kalau ada masalah dengan database cloud, data bisa dipulihkan kapan saja dari file itu — jangan tunggu kejadian dulu baru menyesal 😄</p>
+      <div class="bk-btns">
+        <button class="btn-teal" onclick="downloadBackup()">📥 Download Backup</button>
+        <button class="btn" onclick="document.getElementById('bkFile').click()">📤 Restore Backup</button>
+        <input type="file" id="bkFile" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
+      </div>
+      <div class="bk-note">Tips: unduh backup rutin (misal tiap akhir minggu) dan simpan di folder khusus.</div>
+    </div>`:''}
   `;
   renderHomeGrid();
   ssStart();
@@ -772,6 +796,59 @@ function unitCard(u){
       <div class="mini-badges">${badges}</div>
     </div>
   </a>`;
+}
+
+// ---------- BACKUP & RESTORE (admin) ----------
+async function downloadBackup(){
+  try{
+    toast('Menyiapkan file backup…', true);
+    const r = await fetch('/api/backup');
+    if(!r.ok){
+      let msg = 'Gagal mengunduh (HTTP ' + r.status + ')';
+      try{ const j = await r.json(); if(j.error) msg = j.error; }catch(e){}
+      toast(msg, false); return;
+    }
+    const cd = r.headers.get('content-disposition') || '';
+    const mm = cd.match(/filename="?([^"]+)"?/);
+    const fname = mm ? mm[1] : 'backup-monitoring-color.json';
+    const blob = await r.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href), 5000);
+    toast('Backup terunduh: ' + fname + ' ✓', true);
+  }catch(e){
+    toast('Backup gagal: ' + e.message, false);
+  }
+}
+async function restoreBackup(inp){
+  const f = inp.files && inp.files[0];
+  inp.value = '';
+  if(!f) return;
+  let data;
+  try{ data = JSON.parse(await f.text()); }
+  catch(e){ toast('File bukan JSON yang valid', false); return; }
+  if(!data || typeof data !== 'object' || !Array.isArray(data.units)){
+    toast('Struktur file tidak dikenali — gunakan file dari tombol Download Backup', false); return;
+  }
+  const nU = data.units.length, nM = (data.measurements||[]).length;
+  if(!confirm('PULIHKAN DATA DARI BACKUP?\n\nSemua data di server akan DIGANTI dengan isi file ini:\n• ' + nU + ' unit\n• ' + nM + ' data pengukuran\n\nLanjutkan?')) return;
+  try{
+    toast('Memulihkan data…', true);
+    const r = await fetch('/api/restore', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ data })
+    });
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok || !j.ok){ toast(j.error || ('Restore gagal (HTTP ' + r.status + ')'), false); return; }
+    DB = { units: j.db.units, measurements: j.db.measurements };
+    try{ render(); }catch(re){ /* data sudah tersimpan aman — cukup reload kalau tampilan aneh */ }
+    toast('Data berhasil dipulihkan ✓', true);
+  }catch(e){
+    toast('Restore gagal: ' + e.message, false);
+  }
 }
 
 // ---------- HALAMAN: DETAIL UNIT ----------
