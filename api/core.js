@@ -152,10 +152,7 @@ async function handle(method, pathname, body, cookies){
     // ---- ISI DATA CONTOH (admin): merge data demo OK & NG utk semua unit ----
     if(method === 'POST' && pathname === '/api/demo'){
       if(!isAdmin) return deny();
-      const demoPath = [path.join(__dirname, 'demo-data.json'), path.join(__dirname, '../api/demo-data.json')]
-        .find(p => fs.existsSync(p));
-      if(!demoPath) return { status: 500, json: { error: 'File demo-data.json tidak ada di deployment' } };
-      const recs = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
+      const recs = require('./demo-data.js');
       const before = db.measurements.length;
       let added = 0;
       // urut lama → baru, unshift berulang = terbaru selalu di depan
