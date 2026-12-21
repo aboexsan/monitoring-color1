@@ -15,12 +15,17 @@ const SESS_TTL = 7 * 24 * 3600 * 1000; // 7 hari
 
 // ---------- Upstash REST (format resmi: command JSON array) ----------
 async function upCmd(cmd){
-  const r = await fetch(UP_URL, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${UP_TOK}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(cmd)
-  });
-  if(r.status === 401) throw new Error('Upstash menolak token (401) — UPSTASH_REDIS_REST_URL / TOKEN di Vercel kemungkinan salah paste. Cek ulang & jangan sampai terbalik.');
+  let r;
+  try{
+    r = await fetch(UP_URL, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${UP_TOK}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cmd)
+    });
+  }catch(fetchErr){
+    throw new Error('Tidak bisa terhubung ke Upstash (' + fetchErr.message + '). Cek: 1) Database Upstash masih aktif? 2) URL & Token di Vercel Environment Variables benar?');
+  }
+  if(r.status === 401) throw new Error('Upstash menolak token (401) — cek UPSTASH_REDIS_REST_URL & TOKEN di Vercel Environment Variables');
   if(!r.ok) throw new Error('Upstash HTTP ' + r.status);
   const j = await r.json();
   if(j.error) throw new Error('Upstash: ' + j.error);
@@ -127,6 +132,40 @@ async function handle(method, pathname, body, cookies){
     const db = await getDB();
     const isAdmin = user.role === 'admin';
     const deny = () => ({ status: 403, json: { error: 'Khusus admin — akun operator hanya bisa input data' } });
+
+    // ---- BACKUP (admin): unduh seluruh database sebagai file JSON ----
+    if(method === 'GET' && pathname === '/api/backup'){
+      if(!isAdmin) return deny();
+      const payload = {
+        app: 'monitoring-color',
+        exportedAt: new Date().toISOString(),
+        units: db.units,
+        measurements: db.measurements
+      };
+      return {
+        status: 200,
+        text: JSON.stringify(payload, null, 1),
+        filename: 'backup-monitoring-color-' + new Date().toISOString().slice(0,10) + '.json'
+      };
+    }
+
+    // ---- RESTORE (admin): pulihkan database dari file backup ----
+    if(method === 'POST' && pathname === '/api/restore'){
+      if(!isAdmin) return deny();
+      const data = body && body.data;
+      if(!data || typeof data !== 'object' || Array.isArray(data))
+        return { status: 400, json: { error: 'File tidak valid — gunakan file .json hasil Download Backup' } };
+      if(!Array.isArray(data.units) || !data.units.length)
+        return { status: 400, json: { error: 'Struktur backup tidak dikenali (data units tidak ada)' } };
+      for(const u of data.units){
+        if(!u || typeof u !== 'object' || !u.id || !Array.isArray(u.warna))
+          return { status: 400, json: { error: 'Struktur unit di dalam file backup tidak valid' } };
+      }
+      db.units = data.units;
+      db.measurements = Array.isArray(data.measurements) ? data.measurements : [];
+      await saveDB(db);
+      return { status: 200, json: { ok: true, db: safeDB(db), restored: { units: data.units.length, measurements: db.measurements.length } } };
+    }
 
     // ---- INPUT PENGUKURAN (operator & admin) ----
     if(method === 'POST' && pathname === '/api/measurements'){
