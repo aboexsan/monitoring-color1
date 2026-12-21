@@ -40,3 +40,4 @@
 - Tosso1 / tossо1, Tosso2 / tosso2, QSS / qss → Operator (input saja)
 
 ⚠️ Catatan: password masih default — jangan lupa diganti sebelum dipakai serius.
+v4 fix demo data
