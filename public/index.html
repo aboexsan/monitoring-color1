@@ -757,8 +757,9 @@ function renderHome(){
         <button class="btn-teal" onclick="downloadBackup()">📥 Download Backup</button>
         <button class="btn" onclick="document.getElementById('bkFile').click()">📤 Restore Backup</button>
         <input type="file" id="bkFile" accept=".json,application/json" style="display:none" onchange="restoreBackup(this)">
+        <button class="btn" onclick="demoSeed(this)">🧪 Isi Data Contoh (OK &amp; NG)</button>
       </div>
-      <div class="bk-note">Tips: unduh backup rutin (misal tiap akhir minggu) dan simpan di folder khusus.</div>
+      <div class="bk-note">Tips: unduh backup rutin (misal tiap akhir minggu) dan simpan di folder khusus. Tombol <b>Isi Data Contoh</b> mengisi 15 record demo (tiap unit 2 OK + 1 NG, warna W09) — aman diklik berkali-kali, tidak akan dobel.</div>
     </div>`:''}
   `;
   renderHomeGrid();
@@ -848,6 +849,23 @@ async function restoreBackup(inp){
     toast('Data berhasil dipulihkan ✓', true);
   }catch(e){
     toast('Restore gagal: ' + e.message, false);
+  }
+}
+
+async function demoSeed(btn){
+  if(!requireAdmin()) return;
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ Mengisi…'; }
+  try{
+    const r = await fetch('/api/demo', { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' });
+    const j = await r.json().catch(()=>({}));
+    if(!r.ok || !j.ok){ toast(j.error || ('Gagal (HTTP ' + r.status + ')'), false); return; }
+    DB = { units: j.db.units, measurements: j.db.measurements };
+    try{ render(); }catch(re){ /* tampilan mungkin perlu reload, tapi data sudah aman */ }
+    toast(j.added ? j.added + ' data contoh ditambahkan ✓ (5 unit × 3 tanggal)' : 'Data contoh sudah pernah diisi — tidak ada yang dobel ✓', true);
+  }catch(e){
+    toast('Gagal mengisi data contoh: ' + e.message, false);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '🧪 Isi Data Contoh (OK & NG)'; }
   }
 }
 
